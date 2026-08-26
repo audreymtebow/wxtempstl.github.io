@@ -57,7 +57,7 @@
     .miscObsText {
       font-size: 10px;
       margin-top: 5px;
-      margin-left: 2px;
+      margin-left: 5px;
     }
 
   </style>
@@ -84,7 +84,7 @@
     <div class = "miscellaneousObservations" id = "miscObs"></div>
       <div class = "flex-container">
         <div class = "row" style = "display: flex">
-          <div class = "miscellaneousObservations">RealFeel:</div>
+          <div class = "miscellaneousObservations">Feels Like:</div>
           <div class = "miscObsText" id = "realfeel">--</div>
         </div>
         <div class = "row" style = "display: flex">
@@ -95,6 +95,7 @@
           <div class = "miscellaneousObservations">Wind:</div>
           <div class = "miscObsText" id = "wind">--</div>
         </div>
+        
         <div class = "row" style = "display: flex">
           <div class = "miscellaneousObservations">Humidity (RH):</div>
           <div class = "miscObsText" id = "humidity">--</div>
@@ -330,8 +331,7 @@
           displayStatus(
             `Observation timestamp: ${formatObservationTimestamp(
               previousObservation.timestamp
-            )} (${previousObservation.timestamp})` +
-            " - may be out of date"
+            )} (${previousObservation.timestamp})`
           );
         }
 
@@ -343,9 +343,8 @@
         if (hasValidConditionDescription(previousObservation)) {
           displayStatus(
             `Observation timestamp: ${formatObservationTimestamp(
-              previousObservation.timestamp
-            )} - may be out of date`,
-            true
+              previousObservation.timestamp)
+            } (${previousObservation.timestamp})`,
           );
         } else {
           displayStatus(`Update failed: ${error.message}`, true);
