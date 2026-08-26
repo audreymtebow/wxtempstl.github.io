@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang = "en">
+<head>
+  <meta http-equiv ="refresh" content = "600">
+  <meta charset = "UTF-8">
+  <meta name = "viewport" content = "width=device-width, initial-scale = 1">
+  <title>LSX/KSTL Weather Widget</title>
+  <style>
+    body {
+      font-family: 'iA Writer Mono S';
+      background-color: transparent;
+      color: #37352f;
+      display: flex;
+      justify-content: left;
+      padding: 2px 2px;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+    }
+    .widget {
+      background: #f7f6f3;
+      padding: 12px 20px;
+      border-radius: 8px;
+      border: 1px solid #e9e8e5;
+      text-align: left;
+      max-width: 120px;
+    }
+    .temperatureF { 
+      font-size: 28px;
+      font-weight: 700; 
+    }
+    .temperatureC { 
+      font-size: 14px;
+      font-weight: 500;
+      margin-top: 10px;
+      margin-left: 10px
+    }
+    .label {
+      font-size: 12px;
+      color: #787774;
+    }
+    .conditionsDescription {
+      font-size: 14px;
+      font-weight: 700;
+      margin-top: 8px
+    }
+    .observationTimestamp {
+      color: #787774;
+      font-size: 7px;
+      margin-top: 4px;
+    }
+    .miscellaneousObservations {
+      font-size: 10px;
+      font-weight: 700;
+      margin-top: 5px;
+    }
+    .miscObsText {
+      font-size: 10px;
+      margin-top: 5px;
+      margin-left: 2px;
+    }
+
+  </style>
+</head>
+<body>
+  <main class = "title">
+    <div class = "title" style = "font-size: 15px; font-weight: 700; font-style: italic; margin-bottom: 15px;">Current <br> Observations</div>
+  <main class = "widget">
+    <div class = "temperatureDisplay">
+      <div class = "flex-container">
+        <div class = "row" style = "display: flex">
+          <div class = "temperatureF" id = "tempf">--</div>
+          <div class = "temperatureC" id = "tempc">--</div>
+          </div>
+        <div class = "label">LSX/KSTL</div>
+      </div>
+    </div>
+    <div class = "currentConditions">
+      </div>
+    <div class = "conditionsDescription" id = "condDesc">Loading...</div>
+    <div class = "miscellaneousObservations" id = "cloudCover" style = "margin-top: 2px; font-weight: 100;">Loading...</div>
+    </div>
+    <hr style="border: none; height: 0.5px; background-color: #787774; margin-top: 15px;">
+    <div class = "miscellaneousObservations" id = "miscObs"></div>
+      <div class = "flex-container">
+        <div class = "row" style = "display: flex">
+          <div class = "miscellaneousObservations">RealFeel:</div>
+          <div class = "miscObsText" id = "realfeel">--</div>
+        </div>
+        <div class = "row" style = "display: flex">
+          <div class = "miscellaneousObservations">Dew Point:</div>
+          <div class = "miscObsText" id = "dewpoint">--</div>
+        </div>
+        <div class = "row" style = "display: flex">
+          <div class = "miscellaneousObservations">Wind:</div>
+          <div class = "miscObsText" id = "wind">--</div>
+        </div>
+        <div class = "row" style = "display: flex">
+          <div class = "miscellaneousObservations">Humidity (RH):</div>
+          <div class = "miscObsText" id = "humidity">--</div>
+        </div>
+         <div class = "row" style = "display: flex">
+          <div class = "miscellaneousObservations">Visibility:</div>
+          <div class = "miscObsText" id = "visibility">--</div>
+         </div>
+         <br></div>
+        <div class = "observationTimestamp" id = "obsTime">Loading...</div>
+
+      </div>
+
+  </main>
+  
+  <script>
+    const STATION_ID = "KSTL";
+    const LATEST_URL =
+      "https://api.weather.gov/stations/KSTL/observations/latest?require_qc=true";
+    const OBSERVATIONS_URL =
+      "https://api.weather.gov/stations/KSTL/observations";
+    const SEED_TIMESTAMP = "2026-08-24T22:51:00+00:00";
+    const POLL_INTERVAL_MS = 10 * 60 * 1000;
+    const STORAGE_KEY = "kstl-last-corrected-observation";
+
+    const condDescElement = document.getElementById("condDesc");
+    const cloudCoverElement = document.getElementById("cloudCover");
+    const observationTimestampElement = document.getElementById("obsTime");
+    const temperatureFElement = document.getElementById("tempf");
+    const temperatureCElement = document.getElementById("tempc");
+    const realFeelElement = document.getElementById("realfeel");
+
+    function loadPreviousObservation() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        const observation = saved ? JSON.parse(saved) : null;
+        return hasValidConditionDescription(observation)
+          ? observation
+          : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function saveObservation(observation) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(observation));
+    }
+
+    function wxCorrected(rawMessage) {
+      const message = rawMessage || "";
+      return /\bCOR\b/i.test(message) || /\bAUTO\b/i.test(message);
+    }
+
+    function isFailsafeObservation(observation) {
+      return observation?.timestamp &&
+        new Date(observation.timestamp).getUTCMinutes() === 51;
+    }
+
+    function isEligibleObservation(observation) {
+      return wxCorrected(observation.rawMessage) ||
+        isFailsafeObservation(observation);
+    }
+
+    function hasValidConditionDescription(observation) {
+      return typeof observation?.textDescription === "string" &&
+        observation.textDescription.trim() !== "";
+    }
+
+    function createObservation(properties) {
+      return {
+        textDescription: properties.textDescription || "",
+        timestamp: properties.timestamp || "",
+        rawMessage: properties.rawMessage || ""
+      };
+    }
+
+    function formatObservationTimestamp(timestamp) {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Chicago",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+        hour12: "true",
+        timeZoneName: "short"
+      }).formatToParts(new Date(timestamp));
+      const values = Object.fromEntries(
+        parts.map(part => [part.type, part.value])
+      );
+
+      return `${values.month}-${values.day}-${values.year}, ` +
+        `${values.hour}:${values.minute} ${values.timeZoneName}`;
+    }
+
+    function isAtOrAfterSeed(observation) {
+      return observation?.timestamp &&
+        new Date(observation.timestamp).getTime() >=
+        new Date(SEED_TIMESTAMP).getTime();
+    }
+
+    function getWindDirection(degrees) {
+      const directions = [
+        "N", "NNE", "NE", "ENE", "E", "ESE",
+        "SE", "SSE", "S", "SSW", "SW", "WSW",
+        "W", "WNW", "NW", "NNW"
+      ];
+      const index = Math.round(degrees / 22.5) % directions.length;
+
+      return directions[index];
+    }
+
+    function formatTextDescription(textDescription) {
+      if ((textDescription || "").trim().toLowerCase() === "cloudy") {
+        return "Overcast";
+      }
+
+      return textDescription || "No description available.";
+    }
+
+    function formatCloudCover(rawMessage) {
+      const cloudGroups = (rawMessage || "").match(
+        /\b(?:FEW|SCT|BKN|OVC|VV)(?:\d{3}|\/\/\/)?(?:CB|TCU)?\b|\b(?:CLR|SKC|NSC|NCD)\b/gi
+      ) || [];
+
+      if (!cloudGroups.length) {
+        return "Cloud cover unavailable";
+      }
+
+      return cloudGroups.join(" ");
+    }
+
+    function displayObservation(observation) {
+      condDescElement.textContent = observation
+        ? formatTextDescription(observation.textDescription)
+        : "Checking the NWS...";
+      cloudCoverElement.textContent = observation
+        ? formatCloudCover(observation.rawMessage)
+        : "Checking the NWS...";
+    }
+
+    function displayStatus(message, isError = false) {
+      observationTimestampElement.textContent = message;
+      observationTimestampElement.style.color = isError ? "#d44c47" : "#787774";
+    }
+
+    async function fetchJson(url) {
+      const response = await fetch(url, {
+        headers: {
+          Accept: "application/geo+json"
+        },
+        cache: "no-store"
+      });
+
+      if (!response.ok) {
+        throw new Error(`NWS request failed with HTTP ${response.status}`);
+      }
+
+      return response.json();
+    }
+
+    async function fetchObservations(start, end) {
+      const url = new URL(OBSERVATIONS_URL);
+      url.searchParams.set("start", start);
+      url.searchParams.set("end", end);
+      url.searchParams.set("limit", "500");
+
+      const data = await fetchJson(url);
+      return (data.features || []).map(feature =>
+        createObservation(feature.properties || {})
+      );
+    }
+
+    async function fetchSeedObservation() {
+      const seedEnd = new Date(
+        new Date(SEED_TIMESTAMP).getTime() + 60 * 1000
+      ).toISOString();
+      const observations = await fetchObservations(SEED_TIMESTAMP, seedEnd);
+      const seedObservation = observations.find(observation =>
+        observation.timestamp &&
+        new Date(observation.timestamp).getTime() ===
+          new Date(SEED_TIMESTAMP).getTime()
+      );
+
+      if (!seedObservation ||
+          !isEligibleObservation(seedObservation) ||
+          !hasValidConditionDescription(seedObservation)) {
+        throw new Error("Corrected seed observation is missing.");
+      }
+
+      saveObservation(seedObservation);
+      return seedObservation;
+    }
+
+    async function checkForCorrectedObservation() {
+      try {
+        displayStatus("Observation timestamp: Updating...");
+        let previousObservation = loadPreviousObservation();
+
+        if (!isAtOrAfterSeed(previousObservation)) {
+          previousObservation = await fetchSeedObservation();
+        }
+
+        const observations = await fetchObservations(
+          previousObservation.timestamp,
+          new Date().toISOString()
+        );
+        const previousTime = new Date(previousObservation.timestamp).getTime();
+        const correctedObservation = observations
+          .filter(observation => isEligibleObservation(observation))
+          .filter(observation => hasValidConditionDescription(observation))
+          .filter(observation => isAtOrAfterSeed(observation))
+          .filter(observation =>
+            observation.rawMessage !== previousObservation.rawMessage ||
+            new Date(observation.timestamp).getTime() > previousTime
+          )
+          .sort((first, second) =>
+            new Date(second.timestamp).getTime() -
+            new Date(first.timestamp).getTime()
+          )[0];
+
+        if (correctedObservation) {
+          saveObservation(correctedObservation);
+          previousObservation = correctedObservation;
+          displayStatus(
+            `${isFailsafeObservation(correctedObservation)
+              ? "51-minute failsafe observation"
+              : "Corrected observation"} available: ` +
+            `${formatObservationTimestamp(correctedObservation.timestamp)}`
+          );
+        } else {
+          displayStatus(
+            `Observation timestamp: ${formatObservationTimestamp(
+              previousObservation.timestamp
+            )} (${previousObservation.timestamp})` +
+            " - may be out of date"
+          );
+        }
+
+        displayObservation(previousObservation);
+      } catch (error) {
+        console.error(error);
+        displayObservation(loadPreviousObservation());
+        const previousObservation = loadPreviousObservation();
+        if (hasValidConditionDescription(previousObservation)) {
+          displayStatus(
+            `Observation timestamp: ${formatObservationTimestamp(
+              previousObservation.timestamp
+            )} - may be out of date`,
+            true
+          );
+        } else {
+          displayStatus(`Update failed: ${error.message}`, true);
+        }
+      }
+    }
+
+    async function fetchTemperature() {
+      try {
+        const data = await fetchJson(LATEST_URL);
+        const celsius = data.properties?.temperature?.value;
+
+        if (typeof celsius !== "number") {
+          temperatureCElement.textContent = "N/A";
+          temperatureFElement.textContent = "N/A";
+          return;
+        }
+
+        temperatureCElement.textContent = `${Math.round(celsius)}°C`;
+        temperatureFElement.textContent =
+          `${Math.round((celsius * 9 / 5) + 32)}°F`;
+      } catch (error) {
+        console.error(error);
+        temperatureCElement.textContent = "Error";
+        temperatureFElement.textContent = "Error";
+        displayStatus(`Temperature update failed: ${error.message}`, true);
+      }
+    }
+
+  async function fetchRealFeel() {
+    try {
+      const data = await fetchJson(LATEST_URL);
+      const heatIndexC = data.properties?.heatIndex?.value;
+      const windChillC = data.properties?.windChill?.value;
+
+      const validHeatIndex = typeof heatIndexC === "number";
+      const validWindChill = typeof windChillC === "number";
+
+      if (validHeatIndex && validWindChill) {
+        realFeelElement.textContent =
+          `${Math.round(Math.max(heatIndexC, windChillC))}°F`;
+      } else if (validHeatIndex) {
+        realFeelElement.textContent = `${Math.round((heatIndexC * 9 / 5) + 32)}°F`;
+      } else if (validWindChill) {
+        realFeelElement.textContent = `${Math.round((windChillC * 9 / 5) + 32)}°F`;
+      } else {
+        realFeelElement.textContent = "N/A";
+      }
+    } catch (error) {
+      console.error(error);
+      realFeelElement.textContent = "Error";
+    }
+  }
+
+  async function fetchDewPoint() {
+    try {
+    const data = await fetchJson(LATEST_URL);
+    const dewPointC = data.properties?.dewpoint?.value;
+
+    const validDewPoint = typeof dewPointC === "number";
+
+    if (validDewPoint) {
+      document.getElementById("dewpoint").textContent =
+        `${Math.round((dewPointC * 9 / 5) + 32)}°F`;
+    } else {
+      document.getElementById("dewpoint").textContent = "N/A";
+    }
+  } catch (error) {
+      console.error(error);
+      document.getElementById("dewpoint").textContent = "Error";
+    }
+  }
+
+  async function fetchWind() {
+    try {
+      const data = await fetchJson(LATEST_URL);
+      const windSpeedKmH = data.properties?.windSpeed?.value;
+      const windDirectionNumAng = data.properties?.windDirection?.value;
+
+      const validWindSpeed = typeof windSpeedKmH === "number";
+      const validWindDirection = typeof windDirectionNumAng === "number";
+
+      if(validWindSpeed && validWindDirection) {
+        const windSpeedMph = (windSpeedKmH * 0.621371);
+        const windDirection = getWindDirection(windDirectionNumAng);
+        document.getElementById("wind").textContent =
+        `${Math.round(windSpeedMph)} mph ${windDirection}`;
+    } else {
+        document.getElementById("wind").textContent = "N/A";
+    }
+  } catch (error) {
+      console.error(error);
+      document.getElementById("wind").textContent = "Error";
+    }
+  }
+
+  async function fetchHumidity() {
+    try {
+      const data = await fetchJson(LATEST_URL);
+      const humidity = data.properties?.relativeHumidity?.value;
+
+      const validHumidity = typeof humidity === "number";
+
+      if (validHumidity) {
+        document.getElementById("humidity").textContent = `${Math.round(humidity)}%`;
+      } else {
+        document.getElementById("humidity").textContent = "N/A";
+      }
+    } catch (error) {
+      console.error(error);
+      document.getElementById("humidity").textContent = "Error";
+   }
+  }
+
+  async function fetchVisibility() {
+    try {
+      const data = await fetchJson(LATEST_URL);
+      const visibilityMeters = data.properties?.visibility?.value;
+
+      const validVisibility = typeof visibilityMeters === "number";
+
+      if (validVisibility) {
+        const visibilityMiles = visibilityMeters * 0.000621371;
+        document.getElementById("visibility").textContent =
+          `${Math.round(visibilityMiles)} mi`;
+      } else {
+        document.getElementById("visibility").textContent = "N/A";
+      }
+    } catch (error) {
+      console.error(error);
+      document.getElementById("visibility").textContent = "Error";
+    }
+  }
+
+    displayObservation(loadPreviousObservation());
+    checkForCorrectedObservation();
+    fetchTemperature();
+    setInterval(checkForCorrectedObservation, POLL_INTERVAL_MS);
+    setInterval(fetchTemperature, POLL_INTERVAL_MS);
+    fetchRealFeel();
+    setInterval(fetchRealFeel, POLL_INTERVAL_MS);
+    fetchDewPoint();
+    setInterval(fetchDewPoint, POLL_INTERVAL_MS);
+    fetchWind();
+    setInterval(fetchWind, POLL_INTERVAL_MS);
+    fetchHumidity();
+    setInterval(fetchHumidity, POLL_INTERVAL_MS);
+    fetchVisibility();
+    setInterval(fetchVisibility, POLL_INTERVAL_MS);
+  </script>
+</body>
+</html>
